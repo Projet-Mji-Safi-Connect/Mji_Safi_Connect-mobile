@@ -1464,7 +1464,7 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
             initialCenter: _positionChauffeur ?? _depotULPGL,
             initialZoom: 15.5,
             minZoom: 12.0,
-            maxZoom: 20.0,
+            maxZoom: 22.0,
             // Verrouille l'exploration à l'intérieur de la frontière de Goma
             cameraConstraint: CameraConstraint.contain(bounds: _limitesGoma),
           ),
@@ -1478,6 +1478,18 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
                 maxNativeZoom: 21,
                 retinaMode: true,
                 userAgentPackageName: 'cd.mjisafi.mobile',
+                tileBuilder: (context, tileWidget, tile) {
+                  return ColorFiltered(
+                    colorFilter: const ColorFilter.matrix(<double>[
+                      // Éclat, débouchage des ombres et contraste rehaussé pour une netteté cristalline
+                      1.16, 0,    0,    0, 16,
+                      0,    1.16, 0,    0, 16,
+                      0,    0,    1.16, 0, 16,
+                      0,    0,    0,    1, 0,
+                    ]),
+                    child: tileWidget,
+                  );
+                },
               ),
             ] else ...[
               TileLayer(
