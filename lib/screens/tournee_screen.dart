@@ -35,8 +35,8 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
     const LatLng(-1.620, 29.255), // Nord-Est (Frontière Rwanda / Munigi)
   );
 
-  // Position du Dépôt central ULPGL Goma
-  static const LatLng _depotULPGL = LatLng(-1.6738, 29.2285);
+  // Position exacte du Dépôt central ULPGL Campus Salomon (061, Goma)
+  static const LatLng _depotULPGL = LatLng(-1.65854, 29.18286);
 
   // Navigation GPS & Cockpit Tesla Chauffeur
   final MapController _mapController = MapController();
@@ -1374,7 +1374,7 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
                 ],
               ),
               child: const Text(
-                '🎓 ULPGL Campus Salomon (v0)',
+                '🎓 ULPGL Campus Salomon (061, Goma)',
                 style: TextStyle(
                   color: Color(0xFF00E5FF),
                   fontSize: 10,
