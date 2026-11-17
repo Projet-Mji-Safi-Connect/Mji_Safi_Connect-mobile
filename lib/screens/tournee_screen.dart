@@ -1354,26 +1354,101 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
     // Marqueurs sur la carte
     final List<Marker> markers = [];
 
-    // 1. Dépôt Central ULPGL
+    // 1. Dépôt Central ULPGL (Siège Flotte & Base Centrale)
     markers.add(
       Marker(
         point: _depotULPGL,
-        width: 44,
-        height: 44,
-        child: Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFF1864AB),
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2.5),
-            boxShadow: const [
-              BoxShadow(color: Colors.black45, blurRadius: 6, offset: Offset(0, 2)),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: const Icon(Icons.warehouse, color: Colors.white, size: 22),
+        width: 150,
+        height: 56,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+              decoration: BoxDecoration(
+                color: const Color(0xEE0B1329),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF00E5FF), width: 1.2),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 2)),
+                ],
+              ),
+              child: const Text(
+                '🎓 ULPGL Campus Salomon (v0)',
+                style: TextStyle(
+                  color: Color(0xFF00E5FF),
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+                maxLines: 1,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: const Color(0xFF1864AB),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 2)),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.warehouse, color: Colors.white, size: 16),
+            ),
+          ],
         ),
       ),
     );
+
+    // Repères Urbains Clés pour le Chauffeur
+    final reperesMobile = [
+      {'nom': 'Stade de l’Unité', 'pos': const LatLng(-1.6595, 29.2325), 'icon': Icons.stadium},
+      {'nom': 'Hôpital Provincial', 'pos': const LatLng(-1.6635, 29.2210), 'icon': Icons.local_hospital},
+      {'nom': 'Rond-Point Rutshuru', 'pos': const LatLng(-1.6780, 29.2290), 'icon': Icons.alt_route},
+      {'nom': 'Marché Virunga', 'pos': const LatLng(-1.6570, 29.2310), 'icon': Icons.storefront},
+    ];
+
+    for (final r in reperesMobile) {
+      markers.add(
+        Marker(
+          point: r['pos'] as LatLng,
+          width: 124,
+          height: 26,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xEE0B1329),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFFFDE047), width: 1),
+              boxShadow: const [
+                BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 1)),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(r['icon'] as IconData, color: const Color(0xFFFDE047), size: 12),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    r['nom'] as String,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     // 2. Poubelles de la tournée
     for (int i = 0; i < points.length; i++) {
