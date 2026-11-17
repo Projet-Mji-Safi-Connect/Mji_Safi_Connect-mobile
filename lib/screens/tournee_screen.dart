@@ -1469,19 +1469,14 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
             cameraConstraint: CameraConstraint.contain(bounds: _limitesGoma),
           ),
           children: [
-            // Couche de Tuiles : Satellite HD ESRI ou Plan Rues OSM
+            // Couche de Tuiles : Satellite Ultra-HD Retina ou Plan Rues OSM
             if (_modeSatellite) ...[
               TileLayer(
-                urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-                maxZoom: 20,
-                maxNativeZoom: 18,
-                userAgentPackageName: 'cd.mjisafi.mobile',
-              ),
-              // Surcouche vectorielle des avenues, rues et limites de Goma
-              TileLayer(
-                urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-                maxZoom: 20,
-                maxNativeZoom: 18,
+                urlTemplate: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&scale=2&hl=fr',
+                subdomains: const ['0', '1', '2', '3'],
+                maxZoom: 22,
+                maxNativeZoom: 21,
+                retinaMode: true,
                 userAgentPackageName: 'cd.mjisafi.mobile',
               ),
             ] else ...[
