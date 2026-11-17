@@ -49,6 +49,7 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
   double _vitesseKmh = 0.0;
   bool _suiviTeslaActif = true; // La caméra suit automatiquement le camion
   bool _simulationDemoActive = false; // Mode Démo Déplacement Tesla pour la soutenance
+  bool _simulationEnPause = false; // Pause interactive de la simulation
   Timer? _demoTimer;
   int _demoIndexRoute = 0;
 
@@ -246,17 +247,75 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
     }
   }
 
+  /// Calcul et mise à jour de la position et de l'orientation du camion le long du réseau viaire
+  void _mettreAJourPositionSimulation() {
+    if (_geometrieRoutiere.isEmpty) return;
+    if (_demoIndexRoute < 0) _demoIndexRoute = 0;
+    if (_demoIndexRoute >= _geometrieRoutiere.length) {
+      _demoIndexRoute = _geometrieRoutiere.length - 1;
+    }
+
+    final ptActuel = _geometrieRoutiere[_demoIndexRoute];
+    final ptSuivant = _demoIndexRoute < _geometrieRoutiere.length - 1
+        ? _geometrieRoutiere[_demoIndexRoute + 1]
+        : ptActuel;
+
+    // Calcul dynamique du cap d'orientation
+    final dLat = ptSuivant.latitude - ptActuel.latitude;
+    final dLon = ptSuivant.longitude - ptActuel.longitude;
+    double cap = _capChauffeur;
+    if (dLat != 0 || dLon != 0) {
+      cap = (math.atan2(dLon, dLat) * 180 / math.pi + 360) % 360;
+    }
+
+    // Vitesse urbaine simulée dynamique entre 28 et 42 km/h (0 si en pause)
+    final vitesse = _simulationEnPause ? 0.0 : (30.0 + math.sin(_demoIndexRoute * 0.25) * 8.0);
+
+    setState(() {
+      _positionChauffeur = ptActuel;
+      _capChauffeur = cap;
+      _vitesseKmh = vitesse;
+    });
+
+    if (_suiviTeslaActif) {
+      _mapController.move(ptActuel, _mapController.camera.zoom);
+    }
+  }
+
+  /// Démarre la boucle temporelle du déplacement
+  void _demarrerTimerSimulation() {
+    _demoTimer?.cancel();
+    _demoTimer = Timer.periodic(const Duration(milliseconds: 650), (timer) {
+      if (!mounted || !_simulationDemoActive) {
+        timer.cancel();
+        return;
+      }
+      if (_simulationEnPause) {
+        return; // Fige la position le temps de la pause
+      }
+
+      if (_demoIndexRoute >= _geometrieRoutiere.length - 1) {
+        _demoIndexRoute = 0; // Boucle le circuit de la tournée
+      } else {
+        _demoIndexRoute++;
+      }
+
+      _mettreAJourPositionSimulation();
+    });
+  }
+
   /// Active / Désactive la simulation de conduite en temps réel le long de la route (Mode Démo Jury)
   void _basculerSimulationTesla() {
     if (_simulationDemoActive) {
       _demoTimer?.cancel();
       setState(() {
         _simulationDemoActive = false;
+        _simulationEnPause = false;
         _vitesseKmh = 0.0;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Simulation Déplacement Tesla mise en pause.'),
+          content: Text('Simulation Démo arrêtée.'),
           duration: Duration(seconds: 2),
         ),
       );
@@ -269,6 +328,7 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
       }
       setState(() {
         _simulationDemoActive = true;
+        _simulationEnPause = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -278,46 +338,76 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
         ),
       );
 
-      _demoTimer?.cancel();
-      _demoTimer = Timer.periodic(const Duration(milliseconds: 650), (timer) {
-        if (!mounted || !_simulationDemoActive) {
-          timer.cancel();
-          return;
-        }
-
-        if (_demoIndexRoute >= _geometrieRoutiere.length - 1) {
-          _demoIndexRoute = 0; // Boucle le circuit
-        } else {
-          _demoIndexRoute++;
-        }
-
-        final ptActuel = _geometrieRoutiere[_demoIndexRoute];
-        final ptSuivant = _demoIndexRoute < _geometrieRoutiere.length - 1
-            ? _geometrieRoutiere[_demoIndexRoute + 1]
-            : ptActuel;
-
-        // Calcul dynamique du cap d'orientation
-        final dLat = ptSuivant.latitude - ptActuel.latitude;
-        final dLon = ptSuivant.longitude - ptActuel.longitude;
-        double cap = _capChauffeur;
-        if (dLat != 0 || dLon != 0) {
-          cap = (math.atan2(dLon, dLat) * 180 / math.pi + 360) % 360;
-        }
-
-        // Vitesse urbaine simulée dynamique entre 28 et 42 km/h
-        final vitesse = 30.0 + math.sin(_demoIndexRoute * 0.25) * 8.0;
-
-        setState(() {
-          _positionChauffeur = ptActuel;
-          _capChauffeur = cap;
-          _vitesseKmh = vitesse;
-        });
-
-        if (_suiviTeslaActif) {
-          _mapController.move(ptActuel, _mapController.camera.zoom);
-        }
-      });
+      _mettreAJourPositionSimulation();
+      _demarrerTimerSimulation();
     }
+  }
+
+  /// Bascule l'état Pause / Reprendre
+  void _togglePauseSimulationTesla() {
+    if (!_simulationDemoActive) return;
+    setState(() {
+      _simulationEnPause = !_simulationEnPause;
+      _vitesseKmh = _simulationEnPause ? 0.0 : 30.0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_simulationEnPause ? '⏸️ Simulation en Pause' : '▶️ Simulation Reprise'),
+        duration: const Duration(seconds: 1),
+        backgroundColor: const Color(0xFF0F172A),
+      ),
+    );
+  }
+
+  /// Recommence la simulation depuis le point initial (Dépôt v0)
+  void _recommencerSimulationTesla() {
+    if (_geometrieRoutiere.isEmpty) return;
+    setState(() {
+      _demoIndexRoute = 0;
+      _simulationDemoActive = true;
+      _simulationEnPause = false;
+    });
+    _mettreAJourPositionSimulation();
+    _demarrerTimerSimulation();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('🔄 Simulation redémarrée depuis le Dépôt v0 / Point initial'),
+        duration: Duration(seconds: 2),
+        backgroundColor: Color(0xFF1864AB),
+      ),
+    );
+  }
+
+  /// Recule le camion de plusieurs étapes sur le réseau routier
+  void _reculerSimulationTesla([int pas = 12]) {
+    if (_geometrieRoutiere.isEmpty) return;
+    setState(() {
+      _demoIndexRoute = math.max(0, _demoIndexRoute - pas);
+    });
+    _mettreAJourPositionSimulation();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('⏪ Retour arrière : Étape #$_demoIndexRoute / ${_geometrieRoutiere.length}'),
+        duration: const Duration(milliseconds: 900),
+        backgroundColor: const Color(0xFF0F172A),
+      ),
+    );
+  }
+
+  /// Avance le camion de plusieurs étapes sur le réseau routier
+  void _avancerSimulationTesla([int pas = 12]) {
+    if (_geometrieRoutiere.isEmpty) return;
+    setState(() {
+      _demoIndexRoute = math.min(_geometrieRoutiere.length - 1, _demoIndexRoute + pas);
+    });
+    _mettreAJourPositionSimulation();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('⏩ Avance rapide : Étape #$_demoIndexRoute / ${_geometrieRoutiere.length}'),
+        duration: const Duration(milliseconds: 900),
+        backgroundColor: const Color(0xFF0F172A),
+      ),
+    );
   }
 
   /// Action : DÉMARRER LA TOURNÉE
@@ -1529,6 +1619,17 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
           _buildBandeauTourneeTerminee(bacsVisites, points.length),
 
         // -------------------------------------------------------------------
+        // HUD Simulation Démo : Recommencer, Reculer, Pause/Play, Avancer, Stop
+        // -------------------------------------------------------------------
+        if (_simulationDemoActive)
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: 125,
+            child: _buildBarreControleSimulation(),
+          ),
+
+        // -------------------------------------------------------------------
         // HUD Bas : Contrôle du cycle de mission (Démarrer / Clôturer)
         // -------------------------------------------------------------------
         Positioned(
@@ -1567,11 +1668,17 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
               // Bouton Simulation Démo Tesla (Mode Cockpit Autonome pour Soutenance)
               FloatingActionButton.small(
                 heroTag: 'toggle_simulation_tesla',
-                backgroundColor: _simulationDemoActive ? const Color(0xFFFF922B) : Colors.white,
+                backgroundColor: _simulationDemoActive
+                    ? (_simulationEnPause ? const Color(0xFFFF922B) : const Color(0xFF10B981))
+                    : Colors.white,
                 foregroundColor: _simulationDemoActive ? Colors.white : const Color(0xFFFF922B),
-                tooltip: _simulationDemoActive ? 'Arrêter simulation démo' : 'Démarrer simulation Tesla démo',
-                onPressed: _basculerSimulationTesla,
-                child: Icon(_simulationDemoActive ? Icons.stop_circle : Icons.play_arrow),
+                tooltip: _simulationDemoActive
+                    ? (_simulationEnPause ? 'Reprendre la simulation démo' : 'Mettre en pause la simulation')
+                    : 'Démarrer simulation Tesla démo',
+                onPressed: _simulationDemoActive ? _togglePauseSimulationTesla : _basculerSimulationTesla,
+                child: Icon(_simulationDemoActive
+                    ? (_simulationEnPause ? Icons.play_arrow : Icons.pause)
+                    : Icons.play_arrow),
               ),
               const SizedBox(height: 8),
 
@@ -1994,6 +2101,172 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. HUD Démo Simulation Tesla : Barre de Contrôle Interactive
+  // -------------------------------------------------------------------------
+  Widget _buildBarreControleSimulation() {
+    final int totalPoints = _geometrieRoutiere.length;
+    final double progressionRoute = totalPoints > 0 ? (_demoIndexRoute / totalPoints).clamp(0.0, 1.0) : 0.0;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xF50F172A), // Dark slate Tesla
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _simulationEnPause ? const Color(0xFFFF922B) : const Color(0xFF00E5FF),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _simulationEnPause
+                ? const Color(0x44FF922B)
+                : const Color(0x4400E5FF),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Ligne supérieure : En-tête télémétrique & badge état
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: _simulationEnPause ? const Color(0xFFFF922B) : const Color(0xFF00E5FF),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _simulationEnPause ? Icons.pause : Icons.navigation,
+                  size: 12,
+                  color: Colors.black,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'SIMULATION DÉMO GPS',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 11,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _simulationEnPause
+                      ? const Color(0xFFD97706).withValues(alpha: 0.3)
+                      : const Color(0xFF0284C7).withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: _simulationEnPause ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  _simulationEnPause ? 'EN PAUSE' : 'EN ROUTE',
+                  style: TextStyle(
+                    color: _simulationEnPause ? const Color(0xFFFBBF24) : const Color(0xFF38BDF8),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Pt $_demoIndexRoute / $totalPoints',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 6),
+          // Barre de progression sur le trajet routier
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: progressionRoute,
+              minHeight: 4,
+              backgroundColor: Colors.white12,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                _simulationEnPause ? const Color(0xFFFF922B) : const Color(0xFF00E5FF),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Ligne des boutons d'actions tactiles
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              // 1. Bouton Recommencer (Reset)
+              IconButton(
+                icon: const Icon(Icons.restart_alt, color: Color(0xFF38BDF8)),
+                tooltip: 'Recommencer depuis le début (Dépôt)',
+                onPressed: _recommencerSimulationTesla,
+                iconSize: 22,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              ),
+
+              // 2. Bouton Reculer (Retour arrière)
+              IconButton(
+                icon: const Icon(Icons.replay_10, color: Colors.white),
+                tooltip: 'Reculer de 10 points',
+                onPressed: () => _reculerSimulationTesla(10),
+                iconSize: 22,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              ),
+
+              // 3. Bouton Central : Pause / Reprendre
+              ElevatedButton.icon(
+                onPressed: _togglePauseSimulationTesla,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _simulationEnPause ? const Color(0xFF10B981) : const Color(0xFFFF922B),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  elevation: 4,
+                ),
+                icon: Icon(_simulationEnPause ? Icons.play_arrow : Icons.pause, size: 18),
+                label: Text(
+                  _simulationEnPause ? 'Reprendre' : 'Pause',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                ),
+              ),
+
+              // 4. Bouton Avancer (Avance rapide)
+              IconButton(
+                icon: const Icon(Icons.forward_10, color: Colors.white),
+                tooltip: 'Avancer de 10 points',
+                onPressed: () => _avancerSimulationTesla(10),
+                iconSize: 22,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              ),
+
+              // 5. Bouton Arrêter / Fermer simulation
+              IconButton(
+                icon: const Icon(Icons.close, color: Colors.redAccent),
+                tooltip: 'Arrêter la simulation',
+                onPressed: _basculerSimulationTesla,
+                iconSize: 22,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              ),
+            ],
+          ),
         ],
       ),
     );
