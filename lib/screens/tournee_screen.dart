@@ -1634,27 +1634,13 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
             cameraConstraint: CameraConstraint.contain(bounds: _limitesGoma),
           ),
           children: [
-            // Couche de Tuiles : Satellite Ultra-HD Retina ou Plan Rues OSM
+            // Couche de Tuiles : Satellite Ultra-HD (Esri / Maxar World Imagery) ou Plan Rues OSM
             if (_modeSatellite) ...[
               TileLayer(
-                urlTemplate: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&scale=2&hl=fr',
-                subdomains: const ['0', '1', '2', '3'],
+                urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
                 maxZoom: 22,
-                maxNativeZoom: 21,
-                retinaMode: true,
+                maxNativeZoom: 18,
                 userAgentPackageName: 'cd.mjisafi.mobile',
-                tileBuilder: (context, tileWidget, tile) {
-                  return ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(<double>[
-                      // Éclat, débouchage des ombres et contraste rehaussé pour une netteté cristalline
-                      1.16, 0,    0,    0, 16,
-                      0,    1.16, 0,    0, 16,
-                      0,    0,    1.16, 0, 16,
-                      0,    0,    0,    1, 0,
-                    ]),
-                    child: tileWidget,
-                  );
-                },
               ),
             ] else ...[
               TileLayer(
