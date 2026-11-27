@@ -1634,12 +1634,22 @@ class _TourneeScreenState extends State<TourneeScreen> with TickerProviderStateM
             cameraConstraint: CameraConstraint.contain(bounds: _limitesGoma),
           ),
           children: [
-            // Couche de Tuiles : Satellite Ultra-HD (Esri / Maxar World Imagery) ou Plan Rues OSM
+            // Couche de Tuiles : Satellite Ultra-HD Hybride (Maxar + Rues/Avenues/Quartiers HD) ou Plan Rues OSM
             if (_modeSatellite) ...[
+              // 1. Orthomosaïque Satellite Maxar / Esri (Base pure sans coupure, native jusqu'à zoom 18, sur-échantillonnée jusqu'à 22)
               TileLayer(
                 urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
                 maxZoom: 22,
                 maxNativeZoom: 18,
+                userAgentPackageName: 'cd.mjisafi.mobile',
+              ),
+              // 2. Couche Transparente Hybride HD : Noms de Quartiers, Avenues, Rues, Ruelles et Repères
+              TileLayer(
+                urlTemplate: 'https://mt{s}.google.com/vt/lyrs=h&x={x}&y={y}&z={z}&scale=2&hl=fr',
+                subdomains: const ['0', '1', '2', '3'],
+                maxZoom: 22,
+                maxNativeZoom: 22,
+                retinaMode: true,
                 userAgentPackageName: 'cd.mjisafi.mobile',
               ),
             ] else ...[
