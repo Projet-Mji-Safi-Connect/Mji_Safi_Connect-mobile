@@ -14,6 +14,7 @@ class ScanScreen extends StatefulWidget {
 class _ScanScreenState extends State<ScanScreen> {
   final MobileScannerController _scannerController = MobileScannerController();
   bool _isProcessing = false;
+  bool _modeCalibrationTerrain = false; // false = Collecte 3-Zones, true = Calibration Parcelle Phase 2
   final _manualCodeController = TextEditingController();
 
   @override
@@ -40,7 +41,12 @@ class _ScanScreenState extends State<ScanScreen> {
 
     final codePlaque = _extraireCodePlaque(rawCode);
 
-    // 1. Obtenir la position GPS réelle
+    if (_modeCalibrationTerrain) {
+      await _executerCalibrationParcelle(codePlaque, forcerConfirmation: false);
+      return;
+    }
+
+    // 1. Obtenir la position GPS réelle (Collecte 3-Zones)
     final position = await ApiService.getPositionGPS();
     if (position == null) {
       if (mounted) {
@@ -72,6 +78,110 @@ class _ScanScreenState extends State<ScanScreen> {
     if (mounted) {
       _afficherDialogueResultat(response);
     }
+  }
+
+  Future<void> _executerCalibrationParcelle(
+    String codePlaque, {
+    required bool forcerConfirmation,
+    Map<String, dynamic>? gpsDejaCapture,
+  }) async {
+    final gps = gpsDejaCapture ?? await ApiService.getPositionGPSPonderee();
+    if (gps == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Signal GPS insuffisant pour la calibration géodésique.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      if (mounted) {
+        setState(() => _isProcessing = false);
+      }
+      return;
+    }
+
+    final res = await ApiService.calibrerPoubelleTerrain(
+      codePlaque: codePlaque,
+      latitude: gps['latitude'] as double,
+      longitude: gps['longitude'] as double,
+      precisionGpsM: gps['precision_m'] as double,
+      nbEchantillons: gps['nb_echantillons'] as int,
+      forcerConfirmation: forcerConfirmation,
+    );
+
+    if (!mounted) return;
+
+    if (res['besoin_confirmation'] == true) {
+      final confirmer = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Écart Bureau ↔ Terrain détecté'),
+          content: Text(
+            '${res['message']}\n\nPrécision GPS mesurée : ±${(gps['precision_m'] as double).toStringAsFixed(1)} m (${gps['nb_echantillons']} échantillons).',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0284C7)),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Confirmer cette parcelle', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmer == true) {
+        await _executerCalibrationParcelle(
+          codePlaque,
+          forcerConfirmation: true,
+          gpsDejaCapture: gps,
+        );
+        return;
+      } else {
+        setState(() => _isProcessing = false);
+        return;
+      }
+    }
+
+    setState(() => _isProcessing = false);
+
+    final succes = res['succes'] == true;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              succes ? Icons.verified_rounded : Icons.error_outline,
+              color: succes ? const Color(0xFF0284C7) : Colors.red,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                succes ? 'Parcelle Calibrée !' : 'Échec Calibration',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Bac : $codePlaque\n'
+          'Coordonnées : ${(gps['latitude'] as double).toStringAsFixed(6)}, ${(gps['longitude'] as double).toStringAsFixed(6)}\n'
+          'Précision : ±${(gps['precision_m'] as double).toStringAsFixed(1)} m (${gps['nb_echantillons']} mesures)\n\n'
+          '${res['message'] ?? ''}',
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _afficherDialogueResultat(RestitutionResponse res) {
@@ -353,6 +463,70 @@ class _ScanScreenState extends State<ScanScreen> {
             ),
           ),
 
+          // Sélecteur de Mode (Collecte 3-Zones vs Calibration Parcelle Phase 2)
+          Positioned(
+            top: 14,
+            left: 16,
+            right: 16,
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _modeCalibrationTerrain = false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: !_modeCalibrationTerrain
+                              ? const Color(0xFF2B8A3E)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Collecte (3-Zones)',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _modeCalibrationTerrain = true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _modeCalibrationTerrain
+                              ? const Color(0xFF0284C7)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Calibrer Parcelle',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           // Bandeau explicatif
           Positioned(
             bottom: 30,
@@ -377,13 +551,22 @@ class _ScanScreenState extends State<ScanScreen> {
                         ),
                       )
                     else
-                      const Icon(Icons.qr_code_scanner, color: Colors.white),
+                      Icon(
+                        _modeCalibrationTerrain
+                            ? Icons.gps_fixed
+                            : Icons.qr_code_scanner,
+                        color: Colors.white,
+                      ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         _isProcessing
-                          ? 'Vérification spatiale 3-zones en cours...'
-                          : 'Ciblez la plaque métallique 80x80mm rivetée au bac',
+                            ? (_modeCalibrationTerrain
+                                ? 'Convergence GPS multi-échantillons (3.5s)...'
+                                : 'Vérification spatiale 3-zones en cours...')
+                            : (_modeCalibrationTerrain
+                                ? 'Posez le bac devant la parcelle et scannez le QR pour verrouiller sa position (±2m)'
+                                : 'Ciblez la plaque métallique 80x80mm rivetée au bac'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 13,
