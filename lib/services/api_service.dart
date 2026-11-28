@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -6,20 +7,53 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 
 class ApiService {
-  // Détection dynamique de l'environnement : localhost:8000 sur le Web/Bureau, 10.0.2.2:8000 sur émulateur Android
+  // Détection dynamique de l'environnement : localhost:8000 sur Web, IP LAN Wi-Fi par défaut sur Android physique
   static String get defaultBaseUrl {
     if (kIsWeb) {
       return 'http://localhost:8000';
     }
-    return 'http://10.0.2.2:8000';
+    return 'http://192.168.1.78:8000';
   }
 
   static String baseUrl = defaultBaseUrl;
 
   static Future<void> setBaseUrl(String url) async {
-    baseUrl = url;
+    final normalized = url.trim().replaceAll(RegExp(r'/+$'), '');
+    baseUrl = normalized;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('api_base_url', url);
+    await prefs.setString('api_base_url', normalized);
+  }
+
+  /// Teste si une URL backend répond avec un statut HTTP 200 sur `/`
+  static Future<bool> _probeUrl(String url) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$url/'))
+          .timeout(const Duration(seconds: 2));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Détecte automatiquement la première URL backend joignable (Wi-Fi LAN, ADB reverse, Émulateur)
+  static Future<String?> autoDetectBackendUrl({String? preferredUrl}) async {
+    final candidates = <String>[
+      if (preferredUrl != null && preferredUrl.trim().isNotEmpty)
+        preferredUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+      'http://192.168.1.78:8000',
+      'http://127.0.0.1:8000',
+      'http://10.0.2.2:8000',
+    ];
+    final unique = candidates.toSet().toList();
+    for (final candidate in unique) {
+      if (await _probeUrl(candidate)) {
+        await setBaseUrl(candidate);
+        debugPrint('Backend auto-détecté sur : $candidate');
+        return candidate;
+      }
+    }
+    return null;
   }
 
   static Future<String?> getToken() async {
@@ -37,33 +71,79 @@ class ApiService {
     await prefs.remove('jwt_token');
   }
 
+  /// Connexion Chauffeur détaillée (distingue erreur d'identifiants vs serveur injoignable + auto-repli)
+  static Future<Map<String, dynamic>> loginDetails(
+    String identifiant,
+    String password,
+  ) async {
+    Future<http.Response> sendLogin(String targetUrl) {
+      return http
+          .post(
+            Uri.parse('$targetUrl/auth/login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': identifiant.trim(),
+              'mot_de_passe': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+    }
+
+    http.Response? response;
+    try {
+      response = await sendLogin(baseUrl);
+    } catch (e) {
+      debugPrint('Exception réseau login sur $baseUrl: $e');
+      // Tentative d'auto-détection d'une URL backend joignable (ex: passage émulateur -> Pixel 8 Wi-Fi)
+      final detected = await autoDetectBackendUrl(preferredUrl: baseUrl);
+      if (detected != null) {
+        try {
+          response = await sendLogin(detected);
+        } catch (e2) {
+          debugPrint('Échec après auto-détection sur $detected: $e2');
+        }
+      }
+    }
+
+    if (response == null) {
+      return {
+        'succes': false,
+        'type': 'network',
+        'message':
+            'Serveur backend injoignable ($baseUrl). Vérifiez que le backend tourne et que votre téléphone est sur le même Wi-Fi, ou ajustez l\'IP dans Paramètres Réseau Backend.',
+      };
+    }
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      final token = data['access_token'];
+      if (token != null) {
+        await saveToken(token);
+        return {'succes': true, 'url': baseUrl};
+      }
+    }
+
+    String detail =
+        'Identifiants incorrects ou compte inactif. Vérifiez vos accès auprès de l\'administrateur.';
+    try {
+      final errBody = jsonDecode(utf8.decode(response.bodyBytes));
+      if (errBody is Map && errBody['detail'] is String) {
+        detail = errBody['detail'] as String;
+      }
+    } catch (_) {}
+
+    debugPrint('Erreur login HTTP ${response.statusCode}: ${response.body}');
+    return {
+      'succes': false,
+      'type': 'auth',
+      'message': detail,
+    };
+  }
+
   /// Connexion Chauffeur (Support Téléphone ou Email + Mot de passe)
   static Future<bool> login(String identifiant, String password) async {
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/auth/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'email': identifiant.trim(),
-          'mot_de_passe': password,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(utf8.decode(response.bodyBytes));
-        final token = data['access_token'];
-        if (token != null) {
-          await saveToken(token);
-          return true;
-        }
-      } else {
-        debugPrint('Erreur login HTTP ${response.statusCode}: ${response.body}');
-      }
-      return false;
-    } catch (e) {
-      debugPrint('Exception réseau login: $e');
-      return false;
-    }
+    final res = await loginDetails(identifiant, password);
+    return res['succes'] == true;
   }
 
   /// Récupérer le profil connecté (Chauffeur / Admin)

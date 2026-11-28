@@ -42,15 +42,32 @@ class _LoginScreenState extends State<LoginScreen> {
     if (kIsWeb) {
       if (saved == null || saved.contains('10.0.2.2')) {
         await ApiService.setBaseUrl('http://localhost:8000');
-        setState(() {
-          _serverController.text = 'http://localhost:8000';
-        });
+        if (mounted) {
+          setState(() {
+            _serverController.text = 'http://localhost:8000';
+          });
+        }
         return;
       }
     }
-    if (saved != null) {
+
+    if (saved != null && !saved.contains('10.0.2.2')) {
+      ApiService.baseUrl = saved;
+      if (mounted) {
+        setState(() {
+          _serverController.text = saved;
+        });
+      }
+      return;
+    }
+
+    // Sur mobile physique (ex: Pixel 8), migrer automatiquement depuis 10.0.2.2 vers l'IP joignable
+    final detected = await ApiService.autoDetectBackendUrl();
+    final effectiveUrl = detected ?? ApiService.defaultBaseUrl;
+    await ApiService.setBaseUrl(effectiveUrl);
+    if (mounted) {
       setState(() {
-        _serverController.text = saved;
+        _serverController.text = effectiveUrl;
       });
     }
   }
@@ -72,23 +89,27 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final targetUrl = _serverController.text.trim();
-    await ApiService.setBaseUrl(targetUrl);
+    if (targetUrl.isNotEmpty) {
+      await ApiService.setBaseUrl(targetUrl);
+    }
 
-    final success = await ApiService.login(identifiant, motDePasse);
+    final result = await ApiService.loginDetails(identifiant, motDePasse);
+
+    if (!mounted) return;
 
     setState(() {
       _isLoading = false;
+      _serverController.text = ApiService.baseUrl;
     });
 
-    if (success) {
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const TourneeScreen()),
-        );
-      }
+    if (result['succes'] == true) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const TourneeScreen()),
+      );
     } else {
       setState(() {
-        _errorMessage = 'Identifiants incorrects ou compte inactif. Vérifiez vos accès auprès de l\'administrateur.';
+        _errorMessage = (result['message'] as String?) ??
+            'Identifiants incorrects ou compte inactif. Vérifiez vos accès auprès de l\'administrateur.';
       });
     }
   }
