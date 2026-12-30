@@ -30,31 +30,44 @@ class ApiService {
     try {
       final res = await http
           .get(Uri.parse('$url/'))
-          .timeout(const Duration(seconds: 2));
+          .timeout(const Duration(milliseconds: 1500));
       return res.statusCode == 200;
     } catch (_) {
       return false;
     }
   }
 
-  /// Détecte automatiquement la première URL backend joignable (Wi-Fi LAN, ADB reverse, Émulateur)
+  /// Détecte automatiquement et EN PARALLÈLE la première URL backend joignable (Wi-Fi LAN, ADB reverse, Émulateur)
   static Future<String?> autoDetectBackendUrl({String? preferredUrl}) async {
-    final candidates = <String>[
+    final candidates = <String>{
       if (preferredUrl != null && preferredUrl.trim().isNotEmpty)
         preferredUrl.trim().replaceAll(RegExp(r'/+$'), ''),
       'http://192.168.1.78:8000',
       'http://127.0.0.1:8000',
       'http://10.0.2.2:8000',
-    ];
-    final unique = candidates.toSet().toList();
-    for (final candidate in unique) {
-      if (await _probeUrl(candidate)) {
-        await setBaseUrl(candidate);
-        debugPrint('Backend auto-détecté sur : $candidate');
-        return candidate;
-      }
+    }.toList();
+
+    if (candidates.isEmpty) return null;
+
+    final completer = Completer<String?>();
+    var remaining = candidates.length;
+
+    for (final candidate in candidates) {
+      _probeUrl(candidate).then((ok) async {
+        if (ok && !completer.isCompleted) {
+          completer.complete(candidate);
+          await setBaseUrl(candidate);
+          debugPrint('Backend auto-détecté sur : $candidate');
+        } else {
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
+        }
+      });
     }
-    return null;
+
+    return completer.future;
   }
 
   static Future<String?> getToken() async {
